@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7c600">
+  <title>Weekend Recap | Football Talk</title>
+  <meta name="description" content="Watch the latest Premier League weekend recap from Football Talk.">
+  <link rel="canonical" href="https://www.footballtalk.uk/weekend-recap.html">
+  <link rel="stylesheet" href="styles.css?v=20260824-3">
+  <link rel="stylesheet" href="site-polish.css?v=20260916-professional-1">
+  <style>
+    .recap-page {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: clamp(16px, 4vw, 42px);
+    }
+    .recap-page h1 {
+      margin: 0 0 18px;
+      font-size: clamp(32px, 6vw, 56px);
+      line-height: 1.05;
+    }
+    .recap-episode {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 390px);
+      align-items: center;
+      gap: clamp(16px, 4vw, 36px);
+      padding: clamp(16px, 4vw, 36px);
+      background: var(--black);
+      color: var(--white);
+      border-radius: 12px;
+      border-bottom: 4px solid var(--yellow);
+    }
+    .recap-meta {
+      margin: 0 0 10px;
+      color: var(--yellow);
+      font-size: 14px;
+      font-weight: 700;
+    }
+    .recap-episode h2 {
+      margin: 0;
+      font-size: clamp(22px, 4vw, 36px);
+      line-height: 1.15;
+    }
+    .recap-episode video {
+      display: block;
+      width: 100%;
+      height: auto;
+      aspect-ratio: 512 / 682;
+      background: #000;
+      border-radius: 8px;
+    }
+    @media (max-width: 650px) {
+      .recap-episode {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .recap-episode video {
+        width: min(100%, 390px);
+        margin: auto;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./">
+      <span class="brand-mark">FT</span>
+      <span class="brand-copy"><strong>FOOTBALL TALK</strong><small>WHERE FANS HAVE THEIR SAY</small></span>
+    </a>
+    <button class="menu-button" type="button" aria-label="Open menu" aria-expanded="false">☰</button>
+    <nav class="nav" aria-label="Main menu"></nav>
+  </header>
+  <nav class="quick-nav" aria-label="Main navigation"></nav>
+  <main class="recap-page">
+    <h1>Weekend Recap</h1>
+    <article class="recap-episode">
+      <div>
+        <p class="recap-meta"><time datetime="2026-11-29">29 November 2026</time> · 15 min 37 sec</p>
+        <h2 id="recap-title">Premier League Weekend Recap</h2>
+      </div>
+      <video controls playsinline preload="none" width="512" height="682"
+             poster="/assets/weekend-recap-2026-11-29.jpg" aria-labelledby="recap-title">
+        <source src="https://cwilgnubzfpmfvoldttm.supabase.co/storage/v1/object/public/weekend-recaps/c960bf58-93ac-4e2f-8df3-7a54328dd604/weekend-recap-2026-11-29.mp4" type="video/mp4">
+        <a href="https://cwilgnubzfpmfvoldttm.supabase.co/storage/v1/object/public/weekend-recaps/c960bf58-93ac-4e2f-8df3-7a54328dd604/weekend-recap-2026-11-29.mp4">Open the recap video</a>
+      </video>
+    </article>
+  </main>
+  <script src="nav-tabs.js?v=20261129-weekend-recap"></script>
+  <script defer src="/ft-assistant.js?v=20261104-ask-ft-1"></script>
+</body>
+</html>
