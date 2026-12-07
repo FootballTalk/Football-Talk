@@ -1,7 +1,6 @@
 const fs=require('fs');
 const path=require('path');
 const crypto=require('crypto');
-const {scheduleFacebookGroupCopies}=require('../lib/buffer-facebook-group');
 
 const BUFFER_ENDPOINT='https://api.buffer.com';
 const PUBLISH_PREFIX='buffer-publish:';
@@ -95,36 +94,4 @@ async function tiktokPhoto(){
  return {skipped:'No eligible fresh news'};
 }
 
-async function mirrorPageToGroup(cfg) {
-  if ((await getBackoff(cfg)).active) return {skipped: 'Buffer backoff'};
-  const info = await connectionInfo(cfg);
-  const prefix = 'buffer-facebook-group-copy:';
-  return scheduleFacebookGroupCopies({
-    gql,
-    organizationId: info.organization?.id,
-    pageId: channel(info, 'facebook')?.id,
-    groupId: channel(info, 'facebook_group')?.id,
-    alreadyCopied: async id => (await rows(cfg, prefix + id)).length > 0,
-    rememberCopy: async (id, post) => {
-      const response = await fetch(`${cfg.url}/rest/v1/poll_responses`, {
-        method: 'POST',
-        headers: sbHeaders(cfg, {'Content-Type': 'application/json', Prefer: 'return=minimal'}),
-        body: JSON.stringify({poll_id: prefix + id, answer: JSON.stringify({bufferPostId: post.id, dueAt: post.dueAt})})
-      });
-      if (!response.ok) throw new Error(`Group copy record could not be saved (HTTP ${response.status})`);
-    }
-  });
-}
-
-module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');try{const cron=String(req.headers['user-agent']||'').toLowerCase().includes('vercel-cron');if(cron){let tiktok;try{tiktok=await tiktokPhoto();}catch(e){tiktok={error:String(e.message||e)};if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('TikTok photo submission failed',tiktok);}const result=await run();try{await pageRoundup(siteConfig());}catch(e){console.error('Page roundup failed',String(e.message||e));}let facebookGroup;
-if(process.env.CRON_SECRET && req.headers.authorization === `Bearer ${process.env.CRON_SECRET}`){
-  try {
-    facebookGroup = await mirrorPageToGroup(siteConfig());
-    if (facebookGroup.errors?.length) console.error('Facebook Group scheduling failed', facebookGroup.errors);
-  } catch (e) {
-    facebookGroup = {error:String(e.message||e)};
-    if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW') await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);
-    console.error('Facebook Group scheduling failed', facebookGroup);
-  }
-}
-return res.status(200).json({...result,tiktok,facebookGroup});}const cfg=siteConfig(),hold=await getBackoff(cfg);const recent={};for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))};}const cached=await cachedChannels(cfg);const channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null};}const candidate=await findCandidate(cfg,false);return res.status(200).json({ok:true,mode:'diagnostic-safe',publishing:'facebook-page+twitter; facebook-group-notification-scheduling',backoff:hold,recent,channelStatus,nextCandidate:candidate?{title:candidate.i.title,pending:candidate.pending,skipped:candidate.skipped}:null,note:'Shows recorded Buffer submissions, not independently verified delivery. Diagnostic requests do not contact Buffer or consume Buffer API quota.'});}catch(e){console.error('Buffer connection failed',e);return res.status(502).json({ok:false,error:'Buffer connection unavailable',detail:String(e.message||e)});}};
+module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');try{const cron=String(req.headers['user-agent']||'').toLowerCase().includes('vercel-cron');if(cron){let tiktok;try{tiktok=await tiktokPhoto();}catch(e){tiktok={error:String(e.message||e)};if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('TikTok photo submission failed',tiktok);}const result=await run();try{await pageRoundup(siteConfig());}catch(e){console.error('Page roundup failed',String(e.message||e));}return res.status(200).json({...result,tiktok});}const cfg=siteConfig(),hold=await getBackoff(cfg);const recent={};for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))};}const cached=await cachedChannels(cfg);const channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null};}const candidate=await findCandidate(cfg,false);return res.status(200).json({ok:true,mode:'diagnostic-safe',publishing:'facebook-page+twitter; facebook-group-requires-notification-scheduling',backoff:hold,recent,channelStatus,nextCandidate:candidate?{title:candidate.i.title,pending:candidate.pending,skipped:candidate.skipped}:null,note:'Shows recorded Buffer submissions, not independently verified delivery. Diagnostic requests do not contact Buffer or consume Buffer API quota.'});}catch(e){console.error('Buffer connection failed',e);return res.status(502).json({ok:false,error:'Buffer connection unavailable',detail:String(e.message||e)});}};
