@@ -2,6 +2,7 @@
   const feed = document.getElementById('dynamic-posts');
   if (!feed) return;
 
+  const londonDay = value => { const d=new Date(value); if(!Number.isFinite(d.getTime())) return NaN; const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'numeric',day:'numeric'}).formatToParts(d); const n=k=>Number(p.find(x=>x.type===k).value); return Date.UTC(n('year'),n('month')-1,n('day'))/86400000; };
   const CACHE_KEY = 'ft-home-news-cache-v2';
   const MAX_CACHE_AGE = 12 * 60 * 60 * 1000;
   const esc = (value = '') => String(value)
@@ -21,7 +22,7 @@
     const raw = card.dataset.publishedAt || card.querySelector('time[datetime]')?.getAttribute('datetime');
     if (raw) {
       const t = Date.parse(raw);
-      return !Number.isFinite(t) || t > Date.now() + 3600000 || Date.now() - t > 36 * 3600000;
+      return !Number.isFinite(t) || t > Date.now() + 3600000 || londonDay(Date.now()) - londonDay(t) >= 2;
     }
     const meta = (card.querySelector('.card-meta')?.textContent || '').trim();
     const match = meta.match(/(\d{1,2})\s+([A-Za-z]{3,9})(?:\s+(\d{4}))?/);
@@ -42,7 +43,7 @@
     return date.toLocaleString('en-GB', {timeZone:'Europe/London',day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit',hour12:false});
   }
   function usefulItems(items) {
-    return (items || []).filter(item => { const raw=item.publishedAt||item.published_at||item.published; const time=Date.parse(String(raw||'')); return clean(item.title) && Number(item.relevance ?? 1)>0 && Number.isFinite(time) && Date.now()-time>=0 && Date.now()-time<36*60*60*1000; }).slice(0, 12);
+    return (items || []).filter(item => { const raw=item.publishedAt||item.published_at||item.published; const time=Date.parse(String(raw||'')); return clean(item.title) && Number(item.relevance ?? 1)>0 && Number.isFinite(time) && Date.now()-time>=0 && londonDay(Date.now())-londonDay(time)<2; }).slice(0, 12);
   }
   function saveCache(items) {
     const useful = usefulItems(items);
@@ -71,7 +72,7 @@
       const stage = clean(item.stage || '');
       const label = type === 'TRANSFER' ? (stage === 'OFFICIAL' ? 'REPORTED SIGNING' : stage === 'DEVELOPING' ? 'TRANSFER UPDATE' : 'TRANSFER') : 'LATEST NEWS';
       const image = clean(item.image || '');
-      return `<article class="post-card home-api-fallback">${image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div class="post-card-body"><span class="tag">${esc(label)}</span><p class="card-meta">${source}${time ? ` · Published ${time}` : ''}</p><h3>${title}</h3>${description ? `<p>${description}</p>` : ''}${link ? `<a class="read-story" href="/football-talk-story.html?source=${encodeURIComponent(link)}">Read on Football Talk →</a>` : ''}</div></article>`;
+      return `<article class="post-card home-api-fallback" data-published-at="${esc(item.publishedAt||item.published_at||item.published)}">${image ? `<img src="${esc(image)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ''}<div class="post-card-body"><span class="tag">${esc(label)}</span><p class="card-meta">${source}${time ? ` · Published ${time}` : ''}</p><h3>${title}</h3>${description ? `<p>${description}</p>` : ''}${link ? `<a class="read-story" href="/football-talk-story.html?source=${encodeURIComponent(link)}">Read on Football Talk →</a>` : ''}</div></article>`;
     }).join('');
     return true;
   }
