@@ -3,7 +3,7 @@
   const grid = document.getElementById('weekly-news-grid');
   const status = document.getElementById('weekly-news-status');
   if (!grid || !status) return;
-  const WEEK = 7 * 24 * 60 * 60 * 1000;
+  const londonDay = value => { const d=new Date(value); if(!Number.isFinite(d.getTime())) return NaN; const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'numeric',day:'numeric'}).formatToParts(d); const n=k=>Number(p.find(x=>x.type===k).value); return Date.UTC(n('year'),n('month')-1,n('day'))/86400000; };
   const REFRESH = 3 * 60 * 1000;
   const dateFormat = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric',
@@ -18,13 +18,13 @@
     return input.filter(item => {
       if (!item || item.relatedReport || !String(item.title || '').trim()) return false;
       const published = new Date(item.publishedAt || item.published).getTime();
-      if (!Number.isFinite(published) || published > now || now - published >= WEEK) return false;
+      if (!Number.isFinite(published) || published > now || londonDay(now) - londonDay(published) >= 14) return false;
       try { if (new URL(item.link).protocol !== 'https:') return false; } catch (_) { return false; }
       const key = String(item.title).trim().toLowerCase();
       if (seen.has(key)) return false;
       seen.add(key);
       return true;
-    }).sort((a, b) => (b.editorialPriority || 0) - (a.editorialPriority || 0) || new Date(b.publishedAt || b.published) - new Date(a.publishedAt || a.published)).slice(0, 12);
+    }).sort((a, b) => new Date(b.publishedAt || b.published) - new Date(a.publishedAt || a.published));
   }
 
   function render(failed = false) {
@@ -51,15 +51,15 @@
       card.append(label, title, summary, meta, read);
       return card;
     });
-    grid.replaceChildren(...cards);
+    grid.replaceChildren(); let previous; cards.forEach((card,i)=>{const date=items[i].publishedAt||items[i].published; const day=londonDay(date); if(day!==previous){const h=document.createElement('h3');h.style.gridColumn='1 / -1';h.textContent=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',weekday:'long',day:'numeric',month:'long',year:'numeric'}).format(new Date(date));grid.append(h);previous=day;}grid.append(card);});
     if (items.length) {
       status.textContent = failed
         ? 'The live feed could not refresh. Showing recent reports from the last successful update; retrying automatically.'
         : 'Latest reports · Updated ' + dateFormat.format(new Date(lastUpdated)) + ' · Refreshes automatically';
     } else {
       status.textContent = failed
-        ? 'This week’s news could not be loaded. Retrying automatically; older articles remain in the archive.'
-        : 'No reports from the past seven days are available right now. Checking again automatically.';
+        ? 'Recent news could not be loaded. Retrying automatically; older articles remain in the archive.'
+        : 'No reports from the past 14 calendar days are available right now. Checking again automatically.';
     }
   }
 
@@ -75,7 +75,7 @@
       lastUpdated = Date.now();
       render();
     } catch (_) {
-      render(true); // Reapply the seven-day cutoff even during an outage.
+      render(true); // Reapply the 14-calendar-day cutoff even during an outage.
     } finally {
       loading = false;
     }
