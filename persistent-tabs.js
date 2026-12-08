@@ -4,7 +4,7 @@
     ['Home', './'],
     ['Match Centre', 'match-centre.html'],
     ['Tables & Stats', 'tables-stats.html'],
-    ['News', 'news.html'],
+    ['In the News', 'news.html'],
     ['Weekend Recap', 'weekend-recap.html'],
     ['Ref Watch', 'ref-watch.html'],
     ['More', 'more.html']
