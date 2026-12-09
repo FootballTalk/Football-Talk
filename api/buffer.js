@@ -1,6 +1,7 @@
 const fs=require('fs');
 const path=require('path');
 const crypto=require('crypto');
+const { availableBatches, formatPost } = require('../lib/champions-league-page.js');
 
 const BUFFER_ENDPOINT='https://api.buffer.com';
 const PUBLISH_PREFIX='buffer-publish:';
@@ -22,7 +23,7 @@ function sbHeaders(c,e={}){return{apikey:c.key,Authorization:`Bearer ${c.key}`,.
 function parsePolicies(raw){const out=[];for(const m of String(raw||'').matchAll(/"([^"]+)"\s*;\s*r=(\d+)\s*;\s*t=(\d+)/gi))out.push({name:m[1],remaining:Number(m[2]),resetSeconds:Number(m[3])});return out;}
 function rateInfo(r){const retry=Number(r.headers.get('retry-after'));const raw=r.headers.get('ratelimit')||'';const policies=parsePolicies(raw);return{raw:raw||null,policies,retryAfterSeconds:Number.isFinite(retry)&&retry>0?retry:DEFAULT_BACKOFF_SECONDS};}
 function lowQuota(rate){const hit=(rate?.policies||[]).find(p=>{const q=Number((p.name.match(/^(\d+)-in-/)||[])[1]);return Number.isFinite(q)&&q>0&&p.remaining<=Math.max(2,Math.ceil(q*QUOTA_RESERVE_RATIO));});return hit||null;}
-async function gql(query,variables={}){const key=process.env.BUFFER_API_KEY;if(!key)throw new Error('BUFFER_API_KEY is not configured');const r=await fetch(BUFFER_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},body:JSON.stringify({query,variables}),cache:'no-store'});const rate=rateInfo(r),data=await r.json().catch(()=>({}));if(r.status===429){const e=new Error(`Buffer HTTP 429; retry after ${rate.retryAfterSeconds}s`);e.code='BUFFER_RATE_LIMIT';e.retryAfterSeconds=rate.retryAfterSeconds;e.rate=rate;throw e;}if(!r.ok)throw new Error(`Buffer HTTP ${r.status}`);if(data.errors?.length)throw new Error(data.errors.map(e=>e.message).join('; '));const low=lowQuota(rate);if(low){const e=new Error(`Buffer quota reserve reached for ${low.name}`);e.code='BUFFER_QUOTA_LOW';e.retryAfterSeconds=Math.max(60,low.resetSeconds);e.rate=rate;throw e;}return{data:data.data,rateLimit:rate};}
+async function gql(query,variables={},checkReserve=true){const key=process.env.BUFFER_API_KEY;if(!key)throw new Error('BUFFER_API_KEY is not configured');const r=await fetch(BUFFER_ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${key}`},body:JSON.stringify({query,variables}),cache:'no-store'});const rate=rateInfo(r),data=await r.json().catch(()=>({}));if(r.status===429){const e=new Error(`Buffer HTTP 429; retry after ${rate.retryAfterSeconds}s`);e.code='BUFFER_RATE_LIMIT';e.retryAfterSeconds=rate.retryAfterSeconds;e.rate=rate;throw e;}if(!r.ok)throw new Error(`Buffer HTTP ${r.status}`);if(data.errors?.length)throw new Error(data.errors.map(e=>e.message).join('; '));const low=checkReserve&&lowQuota(rate);if(low){const e=new Error(`Buffer quota reserve reached for ${low.name}`);e.code='BUFFER_QUOTA_LOW';e.retryAfterSeconds=Math.max(60,low.resetSeconds);e.rate=rate;throw e;}return{data:data.data,rateLimit:rate};}
 async function rows(cfg,key){const r=await fetch(`${cfg.url}/rest/v1/poll_responses?select=poll_id,answer&poll_id=eq.${encodeURIComponent(key)}&limit=1`,{headers:sbHeaders(cfg),cache:'no-store'});return r.ok?await r.json():[];}
 async function cacheChannels(cfg,info){const id=`${CHANNEL_CACHE_PREFIX}${Date.now()}`;await fetch(`${cfg.url}/rest/v1/poll_responses`,{method:'POST',headers:sbHeaders(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:id,answer:JSON.stringify({createdAt:new Date().toISOString(),organization:info.organization,channels:info.channels})})});}
 async function cachedChannels(cfg){const r=await fetch(`${cfg.url}/rest/v1/poll_responses?select=answer&poll_id=like.${encodeURIComponent(CHANNEL_CACHE_PREFIX+'*')}&limit=50`,{headers:sbHeaders(cfg),cache:'no-store'});if(!r.ok)return null;let best=null,bestTime=0;for(const row of await r.json()){try{const x=JSON.parse(row.answer),t=new Date(x.createdAt).getTime();if(t>bestTime){best=x;bestTime=t;}}catch{}}return best&&Date.now()-bestTime<CHANNEL_CACHE_MS?{organization:best.organization,channels:best.channels||[],cached:true}:null;}
@@ -71,7 +72,72 @@ async function facebookGate(cfg,i,s='facebook'){const recent=await recentPublish
 async function getBackoff(cfg){const r=await fetch(`${cfg.url}/rest/v1/poll_responses?select=answer&poll_id=like.${encodeURIComponent(BACKOFF_PREFIX+'*')}&order=poll_id.desc&limit=100`,{headers:sbHeaders(cfg),cache:'no-store'});if(!r.ok)return{active:false};const now=Date.now(),maxUntil=now+MAX_BACKOFF_SECONDS*1000;let latest=0,untilIso=null,ignored=0;for(const row of await r.json()){try{const x=JSON.parse(row.answer),t=new Date(x.until).getTime();if(Number.isFinite(t)&&t>maxUntil){ignored++;continue;}if(Number.isFinite(t)&&t>latest){latest=t;untilIso=x.until;}}catch{}}if(ignored)console.warn('Ignored abnormal multi-day Buffer backoff records',{ignored,maxBackoffSeconds:MAX_BACKOFF_SECONDS});return latest>now?{active:true,until:untilIso,retryAfterSeconds:Math.ceil((latest-now)/1000)}:{active:false};}
 async function setBackoff(cfg,seconds,reason='rate-limit'){const requested=Math.max(60,Number(seconds)||DEFAULT_BACKOFF_SECONDS),applied=Math.min(requested,MAX_BACKOFF_SECONDS);const until=new Date(Date.now()+applied*1000).toISOString();const pollId=`${BACKOFF_PREFIX}${Date.now()}-${Math.random().toString(36).slice(2,8)}`;await fetch(`${cfg.url}/rest/v1/poll_responses`,{method:'POST',headers:sbHeaders(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:pollId,answer:JSON.stringify({until,reason,requestedSeconds:requested,appliedSeconds:applied})})});return{active:true,until,reason,requestedSeconds:requested,appliedSeconds:applied};}
 async function stories(){const jobs=['api/news','api/romano'].map(x=>fetch(`${SITE_URL}${x}`,{cache:'no-store'}).then(r=>r.ok?r.json():Promise.reject(new Error(x))));const settled=await Promise.allSettled(jobs),items=settled.filter(x=>x.status==='fulfilled').flatMap(x=>x.value.items||[]);return items.sort((a,b)=>Number(priority(b))-Number(priority(a))||new Date(b.publishedAt||0)-new Date(a.publishedAt||0));}function channel(info,s){const matches=(info.channels||[]).filter(c=>{const service=String(c.service||'').toLowerCase(),serviceMatch=s==='twitter'?(service==='twitter'||service==='x'):service===(s==='facebook_group'?'facebook':s);if(!serviceMatch)return false;const label=`${c.name||''} ${c.displayName||''}`;return (s==='facebook'||s==='facebook_group')?/football\s*talk/i.test(label):true;});if(s!=='facebook'&&s!=='facebook_group')return matches[0];if(s==='facebook_group'){const groupId=String(process.env.BUFFER_FACEBOOK_GROUP_CHANNEL_ID||'').trim();return groupId?matches.find(c=>String(c.id)===groupId)||null:null;}const configured=String(process.env.BUFFER_FACEBOOK_PAGE_CHANNEL_ID||'').trim();if(configured)return matches.find(c=>String(c.id)===configured)||null;const page=matches.filter(c=>/facebook_page|facebook-page|facebookpage|\bpage\b/i.test(String(c.type||'')+' '+String(c.channelType||'')));if(page.length===1)return page[0];if(matches.length>1){console.error('Ambiguous Facebook channels: set BUFFER_FACEBOOK_PAGE_CHANNEL_ID to the Facebook Page channel ID',{count:matches.length,ids:matches.map(c=>c.id)});return null;}return matches[0];}
-async function postText(ch,text){const q=`mutation P($channelId: ChannelId!,$text: String) { createPost(input:{text:$text,channelId:$channelId,schedulingType:automatic,mode:shareNow,saveToDraft:false,assets:[]}) { ... on PostActionSuccess { post { id text dueAt } } ... on MutationError { message } } }`;const r=await gql(q,{channelId:ch,text}),p=r.data?.createPost;if(!p?.post)throw new Error(p?.message||'Buffer did not create text post');return p.post;}async function post(ch,text,s,img){const meta=s==='instagram'?',metadata:{instagram:{type:post,shouldShareToFeed:true}}':s==='facebook'?',metadata:{facebook:{type:post}}':'';const q=`mutation P($channelId: ChannelId!,$text: String,$image: String!) { createPost(input:{text:$text,channelId:$channelId,schedulingType:automatic,mode:shareNow,saveToDraft:false,assets:[{image:{url:$image}}]${meta}}) { ... on PostActionSuccess { post { id text dueAt } } ... on MutationError { message } } }`;const r=await gql(q,{channelId:ch,text,image:img}),p=r.data?.createPost;if(!p?.post)throw new Error(p?.message||`Buffer did not create ${s} post`);return p.post;}async function instagramImageReady(url){try{const r=await fetch(url,{cache:'no-store',headers:{'User-Agent':'FootballTalk Instagram Preflight/1.0'}});return r.ok&&/^image\//i.test(String(r.headers.get('content-type')||''))&&r.headers.get('x-ft-instagram-image-mode')!=='missing-story-image';}catch{return false;}}
+async function postText(channelId, text, checkReserve = true) {
+  const query = `mutation P($channelId: ChannelId!, $text: String) {
+    createPost(input: {text: $text, channelId: $channelId, schedulingType: automatic,
+      mode: shareNow, saveToDraft: false, assets: []}) {
+      ... on PostActionSuccess { post { id text dueAt } }
+      ... on MutationError { message }
+    }
+  }`;
+  const response = await gql(query, { channelId, text }, checkReserve);
+  const result = response.data?.createPost;
+  if (result?.post?.id) return result.post;
+  const error = new Error(result?.message || 'Buffer did not confirm the text post');
+  if (result?.message) error.code = 'BUFFER_POST_REJECTED';
+  throw error;
+}
+
+async function recordMatchPost(cfg, secret, key, action, bufferId = null) {
+  const response = await fetch(`${cfg.url}/rest/v1/rpc/ft_champions_league_page_post`, {
+    method: 'POST',
+    headers: sbHeaders(cfg, { 'Content-Type': 'application/json' }),
+    body: JSON.stringify({ p_secret: secret, p_key: key, p_action: action, p_buffer_id: bufferId }),
+    signal: AbortSignal.timeout(8_000),
+  });
+  if (!response.ok) throw new Error(`Match post record ${action} failed (HTTP ${response.status})`);
+  return (await response.json()) === true;
+}
+
+async function publishChampionsLeague(cfg, secret) {
+  if ((await getBackoff(cfg)).active) return;
+  const batches = await availableBatches();
+  if (!batches.length) return;
+
+  const target = channel(await connectionInfo(cfg), 'facebook');
+  if (!target || target.isQueuePaused) {
+    console.warn('Champions League Page publishing skipped: Facebook Page unavailable or paused');
+    return;
+  }
+
+  for (const batch of batches) {
+    if (!(await recordMatchPost(cfg, secret, batch.key, 'claim'))) continue;
+    let requested = false;
+    try {
+      const content = await formatPost(batch, batch.date);
+      if (!content) {
+        await recordMatchPost(cfg, secret, batch.key, 'release');
+        console.info('Champions League Page update waiting for verified scores', { key: batch.key });
+        continue;
+      }
+      requested = true;
+      // Preserve a successful post ID even when Buffer reports a low quota with it.
+      const post = await postText(target.id, content.text, false);
+      if (!(await recordMatchPost(cfg, secret, batch.key, 'posted', post.id))) {
+        throw new Error('Buffer accepted the match update but the post record could not be confirmed');
+      }
+      console.info('Champions League Page update submitted to Buffer', { key: batch.key, postId: post.id });
+    } catch (error) {
+      if (!requested || ['BUFFER_POST_REJECTED', 'BUFFER_RATE_LIMIT'].includes(error.code)) {
+        await recordMatchPost(cfg, secret, batch.key, 'release');
+      }
+      // Keep the claim when Buffer may have accepted the request despite a transport error.
+      throw error;
+    }
+  }
+}
+
+async function post(ch,text,s,img){const meta=s==='instagram'?',metadata:{instagram:{type:post,shouldShareToFeed:true}}':s==='facebook'?',metadata:{facebook:{type:post}}':'';const q=`mutation P($channelId: ChannelId!,$text: String,$image: String!) { createPost(input:{text:$text,channelId:$channelId,schedulingType:automatic,mode:shareNow,saveToDraft:false,assets:[{image:{url:$image}}]${meta}}) { ... on PostActionSuccess { post { id text dueAt } } ... on MutationError { message } } }`;const r=await gql(q,{channelId:ch,text,image:img}),p=r.data?.createPost;if(!p?.post)throw new Error(p?.message||`Buffer did not create ${s} post`);return p.post;}async function instagramImageReady(url){try{const r=await fetch(url,{cache:'no-store',headers:{'User-Agent':'FootballTalk Instagram Preflight/1.0'}});return r.ok&&/^image\//i.test(String(r.headers.get('content-type')||''))&&r.headers.get('x-ft-instagram-image-mode')!=='missing-story-image';}catch{return false;}}
 async function findCandidate(cfg,priorityOnly=false){for(const i of await stories()){if(!eligible(i)||(priorityOnly&&!priority(i)&&!pageEvent(i)))continue;const id=storyKey(i),pending=[],skipped=[];for(const s of [...FACEBOOK_TARGETS,'twitter']){if(priorityOnly&&!priority(i)&&s!=='facebook')continue;if(await done(cfg,id,s))continue;if(FACEBOOK_TARGETS.includes(s)){const gate=await facebookGate(cfg,i,s);if(!gate.allow){skipped.push({service:s,reason:gate.reason,count:gate.count});continue;}}pending.push(s);}if(pending.length)return{i,id,pending,skipped};}return null;}
 async function run(){const cfg=siteConfig(),hold=await getBackoff(cfg);if(hold.active){console.info('Buffer publish skipped: backoff active',hold);return{ok:true,published:false,reason:'Buffer rate-limit backoff active',backoff:hold};}const priorityOnly=new Date().getUTCMinutes()%25!==0;const candidate=await findCandidate(cfg,priorityOnly);if(!candidate){console.info('Buffer publish skipped: no fresh unpublished selected story');return{ok:true,published:false,reason:'No fresh unpublished selected story'};}let info;try{info=await connectionInfo(cfg);}catch(e){if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')return{ok:true,published:false,reason:e.code==='BUFFER_QUOTA_LOW'?'Buffer quota reserve active':'Buffer rate limited',backoff:await setBackoff(cfg,e.retryAfterSeconds,e.code)};throw e;}const targets={facebook:channel(info,'facebook'),facebook_group:channel(info,'facebook_group'),twitter:channel(info,'twitter')};const pending=candidate.pending.filter(s=>targets[s]);if(!pending.length)return{ok:true,published:false,reason:'No available Buffer channel for selected story',title:candidate.i.title};const posts=[],errors=[];for(const s of pending){try{const img=image(candidate.i,s==='facebook_group'?'facebook':s);if(s==='instagram'&&!(await instagramImageReady(img)))throw new Error('Instagram skipped: no valid story-specific image');const p=await post(targets[s].id,FACEBOOK_TARGETS.includes(s)?fb(candidate.i):s==='instagram'?ig(candidate.i):xt(candidate.i),s==='facebook_group'?'facebook':s,img);await remember(cfg,candidate.id,candidate.i,p,s);posts.push({service:s,postId:p.id});}catch(e){console.error('Buffer channel submission failed',{service:s,title:candidate.i.title,error:String(e.message||e)});if(FACEBOOK_TARGETS.includes(s)&&e.code!=='BUFFER_RATE_LIMIT'&&e.code!=='BUFFER_QUOTA_LOW'){try{const fallback=await postText(targets[s].id,fb(candidate.i));await remember(cfg,candidate.id,candidate.i,fallback,s);posts.push({service:s,postId:fallback.id,format:'text-only-fallback'});console.info('Facebook Buffer text-only fallback submitted',{postId:fallback.id,title:candidate.i.title});continue;}catch(fallbackError){console.error('Facebook Buffer fallback failed',{title:candidate.i.title,error:String(fallbackError.message||fallbackError)});}}errors.push({service:s,error:String(e.message||e)});if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW'){await setBackoff(cfg,e.retryAfterSeconds,e.code);break;}}}return{ok:true,published:posts.length>0,title:candidate.i.title,priority:priority(candidate.i),posts,skipped:candidate.skipped,errors,backoff:await getBackoff(cfg)};}
 
@@ -94,4 +160,16 @@ async function tiktokPhoto(){
  return {skipped:'No eligible fresh news'};
 }
 
-module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');try{const cron=String(req.headers['user-agent']||'').toLowerCase().includes('vercel-cron');if(cron){let tiktok;try{tiktok=await tiktokPhoto();}catch(e){tiktok={error:String(e.message||e)};if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('TikTok photo submission failed',tiktok);}const result=await run();try{await pageRoundup(siteConfig());}catch(e){console.error('Page roundup failed',String(e.message||e));}return res.status(200).json({...result,tiktok});}const cfg=siteConfig(),hold=await getBackoff(cfg);const recent={};for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))};}const cached=await cachedChannels(cfg);const channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null};}const candidate=await findCandidate(cfg,false);return res.status(200).json({ok:true,mode:'diagnostic-safe',publishing:'facebook-page+twitter; facebook-group-requires-notification-scheduling',backoff:hold,recent,channelStatus,nextCandidate:candidate?{title:candidate.i.title,pending:candidate.pending,skipped:candidate.skipped}:null,note:'Shows recorded Buffer submissions, not independently verified delivery. Diagnostic requests do not contact Buffer or consume Buffer API quota.'});}catch(e){console.error('Buffer connection failed',e);return res.status(502).json({ok:false,error:'Buffer connection unavailable',detail:String(e.message||e)});}};
+module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');try{const cron=String(req.headers['user-agent']||'').toLowerCase().includes('vercel-cron');if(cron){
+  const secret = String(process.env.CRON_SECRET || '').trim();
+  if (process.env.VERCEL_ENV === 'production' && secret && req.headers.authorization === `Bearer ${secret}`) {
+    try {
+      await publishChampionsLeague(siteConfig(), secret);
+    } catch (error) {
+      if (['BUFFER_RATE_LIMIT', 'BUFFER_QUOTA_LOW'].includes(error.code)) {
+        await setBackoff(siteConfig(), error.retryAfterSeconds, error.code);
+      }
+      console.error('Champions League Page update failed', String(error.message || error));
+    }
+  }
+  let tiktok;try{tiktok=await tiktokPhoto();}catch(e){tiktok={error:String(e.message||e)};if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('TikTok photo submission failed',tiktok);}const result=await run();try{await pageRoundup(siteConfig());}catch(e){console.error('Page roundup failed',String(e.message||e));}return res.status(200).json({...result,tiktok});}const cfg=siteConfig(),hold=await getBackoff(cfg);const recent={};for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))};}const cached=await cachedChannels(cfg);const channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null};}const candidate=await findCandidate(cfg,false);return res.status(200).json({ok:true,mode:'diagnostic-safe',publishing:'facebook-page+twitter; facebook-group-requires-notification-scheduling',backoff:hold,recent,channelStatus,nextCandidate:candidate?{title:candidate.i.title,pending:candidate.pending,skipped:candidate.skipped}:null,note:'Shows recorded Buffer submissions, not independently verified delivery. Diagnostic requests do not contact Buffer or consume Buffer API quota.'});}catch(e){console.error('Buffer connection failed',e);return res.status(502).json({ok:false,error:'Buffer connection unavailable',detail:String(e.message||e)});}};
