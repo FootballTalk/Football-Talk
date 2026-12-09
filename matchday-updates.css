@@ -1,0 +1,58 @@
+.ft-matchday {
+  padding: clamp(16px, 3vw, 24px);
+  margin: 0 0 18px;
+  background: #fff;
+  color: #151519;
+  border-radius: 16px;
+  border-top: 4px solid #f7c600;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .07);
+}
+
+.ft-matchday-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-bottom: 12px;
+}
+
+.ft-matchday-heading h2 { margin: 0; }
+.ft-matchday-heading a, .ft-matchday-link a { color: #1a1a1e; font-weight: 750; text-underline-offset: .2em; }
+.ft-matchday a:hover { color: #705700; }
+.ft-matchday-card { border: 1px solid #e2e2e6; border-radius: 10px; margin-top: 8px; scroll-margin-top: 90px; }
+.ft-matchday-card:target { border-color: #927200; }
+.ft-matchday-card summary { cursor: pointer; padding: 11px 12px; border-radius: 10px; }
+.ft-matchday-card[open] summary { background: #faf9f4; }
+.ft-matchday-card summary:focus-visible { outline: 2px solid #927200; outline-offset: 2px; }
+
+.ft-matchday-stage {
+  display: inline-block;
+  padding: 3px 7px;
+  margin: 0 8px 0 2px;
+  border-radius: 4px;
+  background: #f7c600;
+  font-size: .82rem;
+  font-weight: 800;
+}
+
+.ft-matchday-stage[data-stage="full-time"] { background: #e9ecf0; }
+.ft-matchday-stage[data-stage="half-time"] { background: #ffe59b; }
+.ft-matchday-date { display: inline-block; color: #55555d; font-size: .88rem; white-space: nowrap; }
+.ft-matchday-card .ft-matchday-date { margin-left: 8px; }
+.ft-matchday-scores, .ft-matchday-links { padding: 0; margin: 0; list-style: none; }
+
+.ft-matchday-scores {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 18px;
+  padding: 2px 14px 7px;
+}
+
+.ft-matchday-scores li { padding: 9px 0; border-bottom: 1px solid #e9e9ed; }
+.ft-matchday-moments { display: block; margin-top: 3px; color: #505058; font-size: .92rem; }
+.ft-matchday-link { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 14px; padding: 8px 0; border-top: 1px solid #e9e9ed; }
+
+@media (max-width: 600px) {
+  .ft-matchday-scores { grid-template-columns: 1fr; }
+}

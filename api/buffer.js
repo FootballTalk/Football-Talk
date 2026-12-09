@@ -1,7 +1,6 @@
-const fs=require('fs');
-const path=require('path');
 const crypto=require('crypto');
 const { availableBatches, formatPost } = require('../lib/match-page.js');
+const { siteConfig, sbHeaders, publishWebsiteUpdates } = require('../lib/matchday-updates.js');
 
 const BUFFER_ENDPOINT='https://api.buffer.com';
 const PUBLISH_PREFIX='buffer-publish:';
@@ -18,8 +17,6 @@ const FACEBOOK_TARGETS=['facebook'];
 const CHANNEL_CACHE_MS=7*24*60*60*1000;
 const QUOTA_RESERVE_RATIO=0.10;
 
-function siteConfig(){const text=fs.readFileSync(path.join(process.cwd(),'config.js'),'utf8');const url=(text.match(/SUPABASE_URL:\s*'([^']+)'/)||[])[1];const key=(text.match(/SUPABASE_ANON_KEY:\s*'([^']+)'/)||[])[1];if(!url||!key)throw new Error('Missing site config');return{url,key};}
-function sbHeaders(c,e={}){return{apikey:c.key,Authorization:`Bearer ${c.key}`,...e};}
 function parsePolicies(raw){const out=[];for(const m of String(raw||'').matchAll(/"([^"]+)"\s*;\s*r=(\d+)\s*;\s*t=(\d+)/gi))out.push({name:m[1],remaining:Number(m[2]),resetSeconds:Number(m[3])});return out;}
 function rateInfo(r){const retry=Number(r.headers.get('retry-after'));const raw=r.headers.get('ratelimit')||'';const policies=parsePolicies(raw);return{raw:raw||null,policies,retryAfterSeconds:Number.isFinite(retry)&&retry>0?retry:DEFAULT_BACKOFF_SECONDS};}
 function lowQuota(rate){const hit=(rate?.policies||[]).find(p=>{const q=Number((p.name.match(/^(\d+)-in-/)||[])[1]);return Number.isFinite(q)&&q>0&&p.remaining<=Math.max(2,Math.ceil(q*QUOTA_RESERVE_RATIO));});return hit||null;}
@@ -99,10 +96,8 @@ async function recordMatchPost(cfg, secret, key, action, bufferId = null) {
   return (await response.json()) === true;
 }
 
-async function publishMatchUpdates(cfg, secret) {
+async function publishFacebookMatchUpdates(cfg, secret, batches, getContent) {
   if ((await getBackoff(cfg)).active) return;
-  const batches = await availableBatches();
-  if (!batches.length) return;
 
   const target = channel(await connectionInfo(cfg), 'facebook');
   if (!target || target.isQueuePaused) {
@@ -114,7 +109,7 @@ async function publishMatchUpdates(cfg, secret) {
     if (!(await recordMatchPost(cfg, secret, batch.key, 'claim'))) continue;
     let requested = false;
     try {
-      const content = await formatPost(batch, batch.date);
+      const content = await getContent(batch);
       if (!content) {
         await recordMatchPost(cfg, secret, batch.key, 'release');
         console.info('Match Page update waiting for verified scores', { key: batch.key });
@@ -136,6 +131,22 @@ async function publishMatchUpdates(cfg, secret) {
       console.error('Match Page update failed', { key: batch.key, message: String(error.message || error) });
     }
   }
+}
+
+async function publishMatchUpdates(cfg, secret) {
+  const batches = await availableBatches();
+  if (!batches.length) return;
+  const content = new Map();
+  function getContent(batch) {
+    if (!content.has(batch.key)) content.set(batch.key, formatPost(batch, batch.date));
+    return content.get(batch.key);
+  }
+  const [website, facebook] = await Promise.allSettled([
+    publishWebsiteUpdates(cfg, secret, batches, getContent),
+    publishFacebookMatchUpdates(cfg, secret, batches, getContent),
+  ]);
+  if (website.status === 'rejected') console.error('Website matchday updates failed', website.reason.message);
+  if (facebook.status === 'rejected') throw facebook.reason;
 }
 
 async function post(ch,text,s,img){const meta=s==='instagram'?',metadata:{instagram:{type:post,shouldShareToFeed:true}}':s==='facebook'?',metadata:{facebook:{type:post}}':'';const q=`mutation P($channelId: ChannelId!,$text: String,$image: String!) { createPost(input:{text:$text,channelId:$channelId,schedulingType:automatic,mode:shareNow,saveToDraft:false,assets:[{image:{url:$image}}]${meta}}) { ... on PostActionSuccess { post { id text dueAt } } ... on MutationError { message } } }`;const r=await gql(q,{channelId:ch,text,image:img}),p=r.data?.createPost;if(!p?.post)throw new Error(p?.message||`Buffer did not create ${s} post`);return p.post;}async function instagramImageReady(url){try{const r=await fetch(url,{cache:'no-store',headers:{'User-Agent':'FootballTalk Instagram Preflight/1.0'}});return r.ok&&/^image\//i.test(String(r.headers.get('content-type')||''))&&r.headers.get('x-ft-instagram-image-mode')!=='missing-story-image';}catch{return false;}}

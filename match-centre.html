@@ -224,7 +224,8 @@
         }
       }
     </style>
-  <link rel="stylesheet" href="/information-labels.css?v=20261025-1"><link rel="stylesheet" href="mobile-usability.css?v=20261025-1"><link rel="stylesheet" href="/desktop-layout.css?v=20261104-all-tabs-1"></head>
+  <link rel="stylesheet" href="/information-labels.css?v=20261025-1"><link rel="stylesheet" href="mobile-usability.css?v=20261025-1"><link rel="stylesheet" href="/desktop-layout.css?v=20261104-all-tabs-1">  <link rel="stylesheet" href="/matchday-updates.css?v=20261209">
+  </head>
   <body class="ft-fluid-desktop">
     <header class="site-header">
       <a class="brand" href="./"
@@ -245,7 +246,16 @@
           Today’s football in one place — upcoming kick-offs, matches currently live and games completed today. Tap any match for its dedicated live Match Centre.
         </p>
       </section>
-      <a href="https://www.22law.co.uk/?utm_source=footballtalk&utm_medium=partner&utm_campaign=22law_matchcentre" data-ft-partner="22law" data-ft-placement="match-centre" target="_blank" rel="noopener noreferrer" style="display:flex;justify-content:space-between;align-items:center;gap:14px;background:#111;color:#fff;text-decoration:none;border:2px solid #f7c600;border-radius:14px;padding:15px 18px;margin:0 0 18px"><span><small style="display:block;color:#f7c600;font-weight:900">FEATURED PARTNER</small><strong>22 Law</strong></span><b style="color:#f7c600">VISIT →</b></a><section class="today">
+      <a href="https://www.22law.co.uk/?utm_source=footballtalk&utm_medium=partner&utm_campaign=22law_matchcentre" data-ft-partner="22law" data-ft-placement="match-centre" target="_blank" rel="noopener noreferrer" style="display:flex;justify-content:space-between;align-items:center;gap:14px;background:#111;color:#fff;text-decoration:none;border:2px solid #f7c600;border-radius:14px;padding:15px 18px;margin:0 0 18px"><span><small style="display:block;color:#f7c600;font-weight:900">FEATURED PARTNER</small><strong>22 Law</strong></span><b style="color:#f7c600">VISIT →</b></a>
+      <section class="ft-matchday" id="matchday-updates" data-matchday-updates="full" aria-labelledby="ft-matchday-heading">
+        <div class="ft-matchday-heading">
+          <h2 id="ft-matchday-heading">Matchday updates</h2>
+          <a href="/fixtures.html">All fixtures →</a>
+        </div>
+        <p data-matchday-status role="status">Loading matchday updates…</p>
+        <div data-matchday-list></div>
+      </section>
+      <section class="today">
         <div class="today-head">
           <div>
             <p class="ey" style="color: #111 !important">TODAY</p>
@@ -375,5 +385,6 @@
       });
     </script>
     <script src="goal-alerts.js?v=20260926-2"></script>
-  <script defer src="partner-tracking.js?v=20260929-22law-1"></script><script defer src="mobile-usability.js?v=20261025-1"></script><script defer src="/ft-assistant.js?v=20261104-ask-ft-1"></script></body>
+  <script defer src="partner-tracking.js?v=20260929-22law-1"></script><script defer src="mobile-usability.js?v=20261025-1"></script><script defer src="/ft-assistant.js?v=20261104-ask-ft-1"></script>  <script defer src="/matchday-updates.js?v=20261209"></script>
+  </body>
 </html>
