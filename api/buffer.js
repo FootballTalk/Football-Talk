@@ -75,7 +75,7 @@ async function stories(){const jobs=['api/news','api/romano'].map(x=>fetch(`${SI
 async function postText(channelId, text, checkReserve = true) {
   const query = `mutation P($channelId: ChannelId!, $text: String) {
     createPost(input: {text: $text, channelId: $channelId, schedulingType: automatic,
-      mode: shareNow, saveToDraft: false, assets: []}) {
+      mode: shareNow, saveToDraft: false, assets: [], metadata: {facebook: {type: post}}}) {
       ... on PostActionSuccess { post { id text dueAt } }
       ... on MutationError { message }
     }
