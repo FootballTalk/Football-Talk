@@ -1,7 +1,7 @@
 const fs=require('fs');
 const path=require('path');
 const crypto=require('crypto');
-const { availableBatches, formatPost } = require('../lib/champions-league-page.js');
+const { availableBatches, formatPost } = require('../lib/match-page.js');
 
 const BUFFER_ENDPOINT='https://api.buffer.com';
 const PUBLISH_PREFIX='buffer-publish:';
@@ -99,14 +99,14 @@ async function recordMatchPost(cfg, secret, key, action, bufferId = null) {
   return (await response.json()) === true;
 }
 
-async function publishChampionsLeague(cfg, secret) {
+async function publishMatchUpdates(cfg, secret) {
   if ((await getBackoff(cfg)).active) return;
   const batches = await availableBatches();
   if (!batches.length) return;
 
   const target = channel(await connectionInfo(cfg), 'facebook');
   if (!target || target.isQueuePaused) {
-    console.warn('Champions League Page publishing skipped: Facebook Page unavailable or paused');
+    console.warn('Match Page publishing skipped: Facebook Page unavailable or paused');
     return;
   }
 
@@ -117,7 +117,7 @@ async function publishChampionsLeague(cfg, secret) {
       const content = await formatPost(batch, batch.date);
       if (!content) {
         await recordMatchPost(cfg, secret, batch.key, 'release');
-        console.info('Champions League Page update waiting for verified scores', { key: batch.key });
+        console.info('Match Page update waiting for verified scores', { key: batch.key });
         continue;
       }
       requested = true;
@@ -126,13 +126,14 @@ async function publishChampionsLeague(cfg, secret) {
       if (!(await recordMatchPost(cfg, secret, batch.key, 'posted', post.id))) {
         throw new Error('Buffer accepted the match update but the post record could not be confirmed');
       }
-      console.info('Champions League Page update submitted to Buffer', { key: batch.key, postId: post.id });
+      console.info('Match Page update submitted to Buffer', { key: batch.key, postId: post.id });
     } catch (error) {
       if (!requested || ['BUFFER_POST_REJECTED', 'BUFFER_RATE_LIMIT'].includes(error.code)) {
         await recordMatchPost(cfg, secret, batch.key, 'release');
       }
       // Keep the claim when Buffer may have accepted the request despite a transport error.
-      throw error;
+      if (['BUFFER_RATE_LIMIT', 'BUFFER_QUOTA_LOW'].includes(error.code)) throw error;
+      console.error('Match Page update failed', { key: batch.key, message: String(error.message || error) });
     }
   }
 }
@@ -164,12 +165,12 @@ module.exports=async(req,res)=>{res.setHeader('Cache-Control','no-store');try{co
   const secret = String(process.env.CRON_SECRET || '').trim();
   if (process.env.VERCEL_ENV === 'production' && secret && req.headers.authorization === `Bearer ${secret}`) {
     try {
-      await publishChampionsLeague(siteConfig(), secret);
+      await publishMatchUpdates(siteConfig(), secret);
     } catch (error) {
       if (['BUFFER_RATE_LIMIT', 'BUFFER_QUOTA_LOW'].includes(error.code)) {
         await setBackoff(siteConfig(), error.retryAfterSeconds, error.code);
       }
-      console.error('Champions League Page update failed', String(error.message || error));
+      console.error('Match Page update failed', String(error.message || error));
     }
   }
   let tiktok;try{tiktok=await tiktokPhoto();}catch(e){tiktok={error:String(e.message||e)};if(e.code==='BUFFER_RATE_LIMIT'||e.code==='BUFFER_QUOTA_LOW')await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('TikTok photo submission failed',tiktok);}const result=await run();try{await pageRoundup(siteConfig());}catch(e){console.error('Page roundup failed',String(e.message||e));}return res.status(200).json({...result,tiktok});}const cfg=siteConfig(),hold=await getBackoff(cfg);const recent={};for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))};}const cached=await cachedChannels(cfg);const channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null};}const candidate=await findCandidate(cfg,false);return res.status(200).json({ok:true,mode:'diagnostic-safe',publishing:'facebook-page+twitter; facebook-group-requires-notification-scheduling',backoff:hold,recent,channelStatus,nextCandidate:candidate?{title:candidate.i.title,pending:candidate.pending,skipped:candidate.skipped}:null,note:'Shows recorded Buffer submissions, not independently verified delivery. Diagnostic requests do not contact Buffer or consume Buffer API quota.'});}catch(e){console.error('Buffer connection failed',e);return res.status(502).json({ok:false,error:'Buffer connection unavailable',detail:String(e.message||e)});}};
