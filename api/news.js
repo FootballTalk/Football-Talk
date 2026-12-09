@@ -1,3 +1,4 @@
+const {validStory,dedupeStories}=require('../lib/football-news.cjs');
 const FEEDS = [
   { url: 'https://feeds.bbci.co.uk/sport/football/rss.xml', source: 'BBC Sport' },
   { url: 'https://feeds.bbci.co.uk/sport/football/premier-league/rss.xml', source: 'BBC Sport' },
@@ -222,24 +223,19 @@ module.exports = async function handler(req, res) {
     const requestedGame = String(req.query?.game || '').toLowerCase();
     const feeds = requestedGame === 'women' ? FEEDS.filter(feed => feed.game === 'women') : FEEDS;
     const settled = await Promise.allSettled(feeds.map(async feed => {
-      const response = await fetch(feed.url, { headers: { 'User-Agent': 'FootballTalk/1.0 (+https://footballtalk.uk)' } });
+      const response = await fetch(feed.url, {headers:{'User-Agent':'FootballTalk/1.0 (+https://footballtalk.uk)'},cache:'no-store',signal:AbortSignal.timeout(8000)});
       if (!response.ok) throw new Error(`Feed ${response.status}`);
       const xml = await response.text();
       return parseFeed(xml, feed.source, feed.game || 'all');
     }));
 
-    const combined = settled.filter(result => result.status === 'fulfilled').flatMap(result => result.value).sort((a, b) => b.published - a.published);
-    const deduped = [];
-    for (const item of combined) {
-      if (deduped.some(existing => sameStory(item, existing))) continue;
-      deduped.push(item);
-    }
-
-    deduped.sort((a, b) => b.published - a.published);
-
+    const nowForFeed=Date.now();
+    const combined=settled.filter(r=>r.status==='fulfilled').flatMap(r=>r.value).filter(i=>validStory(i,nowForFeed)).sort((a,b)=>b.published-a.published);
+    if(!combined.length&&settled.every(r=>r.status==='rejected'))throw Error('All football feeds unavailable');
+    const deduped=dedupeStories(combined);
     const now = Date.now();
     const seenRulings = [];
-    const items = deduped.slice(0, 60).map(item => {
+    const items = deduped.slice(0, 3000).map(item => {
       const subject = rulingSubject(item.title);
       const related = subject.length > 0 && seenRulings.some(previous =>
         Math.abs(previous.published - item.published) < 86400000 &&
@@ -248,13 +244,13 @@ module.exports = async function handler(req, res) {
       if (subject.length) seenRulings.push({subject, published:item.published, kind:/red card/i.test(item.title)});
       return {
       ...item, editorialPriority:editorialPriority(item, now), relatedReport:related,
-      relevance: relevanceScore(item),
+      relevance: Math.max(2,relevanceScore(item)),
       publishedAt: item.published ? new Date(item.published).toISOString() : null,
       debatePrompt: debatePrompt(item.title, item.type)
     }; });
 
-    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=120');
-    res.status(200).json({ updatedAt: new Date().toISOString(), items });
+    res.setHeader('Cache-Control', 's-maxage=60, stale-while-revalidate=60');
+    res.status(200).json({updatedAt:new Date().toISOString(),items,coverage:'Routine and major football reports from all connected feeds',feeds:feeds.map((f,i)=>({source:f.source,ok:settled[i].status==='fulfilled'})),degraded:settled.some(r=>r.status==='rejected')});
   } catch (error) {
     res.status(500).json({ error: 'Unable to load football news' });
   }

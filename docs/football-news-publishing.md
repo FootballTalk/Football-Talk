@@ -1,0 +1,9 @@
+# Football news publishing
+
+The news endpoint reads the connected BBC Sport and Guardian football feeds, accepts valid football articles published within 14 days, rejects future/invalid publication dates, and deduplicates canonical URLs and closely matching headlines. Feed failures are exposed through `degraded` and `feeds`. This is feed coverage, not a guarantee of every football story or a persistent archive. News and homepage clients refresh every minute while visible.
+
+The authenticated five-minute Buffer cron preserves matchday website and Facebook publishing, TikTok and Twitter jobs. The Facebook news path selects ordinary and major reports from the preceding 24 hours, including low-ranked stories. Routine reports are grouped into batches of up to five, oldest first, with a 30-minute cooldown and 22-post rolling daily limit; qualifying urgent events may use the existing 28-post ceiling. All article links open Football Talk's internal story page.
+
+Before a Page request, a pending batch record is saved to the existing publishing ledger. Successful Buffer acceptance is recorded separately from verified delivery. An uncertain submission or failed receipt write remains held for 24 hours and requires checking Buffer before manual retry. Known rejections can retry subject to backoff. Ledger read failures block posting. The process-level concurrency guard protects simultaneous calls within one instance; no cross-instance exactly-once guarantee is claimed. Normal cron spacing exceeds the function timeout.
+
+Diagnostics at `/api/buffer` are read-only and do not use Buffer quota. Inspect the actual Page's sent, sending and error posts in Buffer to confirm delivery. Preserve Group exclusion and unrelated channel schedules. Run `node tests/football-news-publishing.cjs` for mocked publishing, date, relevance, dedupe and cooldown regression checks.

@@ -4,7 +4,7 @@
   const status = document.getElementById('weekly-news-status');
   if (!grid || !status) return;
   const londonDay = value => { const d=new Date(value); if(!Number.isFinite(d.getTime())) return NaN; const p=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'numeric',day:'numeric'}).formatToParts(d); const n=k=>Number(p.find(x=>x.type===k).value); return Date.UTC(n('year'),n('month')-1,n('day'))/86400000; };
-  const REFRESH = 3 * 60 * 1000;
+  const REFRESH = 60 * 1000;
   const dateFormat = new Intl.DateTimeFormat('en-GB', {
     timeZone: 'Europe/London', day: 'numeric', month: 'short', year: 'numeric',
     hour: '2-digit', minute: '2-digit', hour12: false

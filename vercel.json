@@ -5,6 +5,12 @@
     },
     "api/weekly-newsletter.js": {
       "maxDuration": 60
+    },
+    "api/news.js": {
+      "maxDuration": 30
+    },
+    "api/buffer.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
