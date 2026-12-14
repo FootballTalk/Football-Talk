@@ -59,6 +59,16 @@
         margin: auto;
       }
     }
+    .recap-episode + .recap-episode {
+      margin-top: 24px;
+    }
+    .recap-episode--featured {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .recap-episode--featured video {
+      width: 100%;
+      aspect-ratio: 16 / 9;
+    }
   </style>
 </head>
 <body>
@@ -73,6 +83,17 @@
   <nav class="quick-nav" aria-label="Main navigation"></nav>
   <main class="recap-page">
     <h1>Weekend Recap</h1>
+    <article class="recap-episode recap-episode--featured" id="prem-watch-2026-12-13" aria-labelledby="prem-watch-title">
+      <div>
+        <p class="recap-meta"><time datetime="2026-12-13">12–13 December 2026</time> · 16 min 51 sec</p>
+        <h2 id="prem-watch-title">Prem Watch | Premier League Weekend</h2>
+        <p>All nine weekend results, the key VAR decisions, the updated table and a preview of Hull City v Tottenham. Brought to you by Football Talk with official sponsor 22 Law.</p>
+      </div>
+      <video controls playsinline preload="metadata" width="1280" height="720" aria-labelledby="prem-watch-title">
+        <source src="https://cwilgnubzfpmfvoldttm.supabase.co/storage/v1/object/public/weekend-recaps/prem-watch/prem-watch-2026-12-13.mp4" type="video/mp4">
+        <a href="https://cwilgnubzfpmfvoldttm.supabase.co/storage/v1/object/public/weekend-recaps/prem-watch/prem-watch-2026-12-13.mp4">Open the Prem Watch video</a>
+      </video>
+    </article>
     <article class="recap-episode">
       <div>
         <p class="recap-meta"><time datetime="2026-11-29">29 November 2026</time> · 15 min 37 sec</p>
