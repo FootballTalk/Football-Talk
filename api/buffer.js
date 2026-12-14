@@ -1,4 +1,5 @@
 const crypto=require('crypto');
+const { storyPublicId } = require('../lib/story-public-id.cjs');
 const {canonicalUrl,validStory,sameNewsStory,dedupeStories}=require('../lib/football-news.cjs');
 const { availableBatches, formatPost } = require('../lib/match-page.js');
 const { siteConfig, sbHeaders, publishWebsiteUpdates } = require('../lib/matchday-updates.js');
@@ -30,7 +31,33 @@ function storyKey(i){return crypto.createHash('sha256').update(`${i.link||''}|${
 function detail(i,m=220){const d=clean(i.description||i.summary||'');return d.length>m?d.slice(0,m-1)+'…':d}
 function debate(i){return i.type==='TRANSFER'?'What would this mean for your club?':'What’s your verdict? Have your say below.'}
 function storyUrl(i){return i?.link?SITE_URL+'football-talk-story.html?source='+encodeURIComponent(i.link):SITE_URL+'news.html'}
-function fb(i){return [lead(i),clean(i.title),storyUrl(i),debate(i),'FT91 | Football Talk — Where fans have their say.','Proudly sponsored by 22 Law.'].join('\n\n')}
+function facebookStoryUrl(item) {
+  const id = storyPublicId(item.link);
+  return id ? `${SITE_URL}football-talk-story.html?id=${id}` : `${SITE_URL}news.html`;
+}
+
+function facebookSourceCredit(items) {
+  const names = [...new Set(items.map(item => String(item.source || item.publisher || '').trim()).filter(Boolean))];
+  return names.length ? 'Sourced from ' + new Intl.ListFormat('en-GB').format(names) + '.' : '';
+}
+
+function fb(i) {
+  return [
+    lead(i), clean(i.title), 'Read on Football Talk: ' + facebookStoryUrl(i), debate(i),
+    'FT91 | Football Talk — Where fans have their say.', 'Proudly sponsored by 22 Law.',
+    facebookSourceCredit([i]),
+  ].filter(Boolean).join('\n\n');
+}
+
+function facebookRoundup(items) {
+  return [
+    'FOOTBALL TALK | LATEST UPDATES',
+    ...items.map(item => lead(item) + ' · ' + clean(item.title) + '\n' + facebookStoryUrl(item)),
+    'Which story has caught your eye? Have your say below.',
+    'FT91 | Football Talk — Where fans have their say.', 'Proudly sponsored by 22 Law.',
+    facebookSourceCredit(items),
+  ].filter(Boolean).join('\n\n');
+}
 function ig(i){return`${lead(i)}\n\n${clean(i.title)}\n\n${detail(i)}\n\n💬 ${debate(i)}\n\nfootballtalk.uk\n\n#FootballTalk #WhereFansHaveTheirSay`;}function xt(i){const url=storyUrl(i),body=`${lead(i)}\n\n${clean(i.title)}\n\n${detail(i,60)}`;return`${body.slice(0,280-url.length-2)}\n\n${url}`;}function bluesky(i){const url=storyUrl(i),body=`${lead(i)}\n\n${clean(i.title)}\n\n${detail(i,90)}\n\n💬 ${debate(i)}`;return`${body.slice(0,300-url.length-2)}\n\n${url}`;}
 function sourceImage(i){return [i.image,i.imageUrl,i.image_url,i.thumbnail].find(v=>/^https:\/\//i.test(String(v||'')))||'';}function image(i,s){const src=sourceImage(i);if(s==='instagram'){const stamp=crypto.createHash('sha1').update(`${i.link||''}|${i.title||''}|${src}`).digest('hex').slice(0,16);return`${SITE_URL}api/instagram-story/${stamp}?src=${encodeURIComponent(src)}&article=${encodeURIComponent(i.link||'')}`;}if(s==='facebook'||s==='twitter'){const use=src||DEFAULT_SOCIAL_IMAGE;const stamp=crypto.createHash('sha1').update(`${i.link||''}|${i.title||''}|${use}|${s}`).digest('hex').slice(0,12);return`${SITE_URL}api/facebook-story-image?src=${encodeURIComponent(use)}&article=${encodeURIComponent(i.link||'')}&story=${stamp}`;}return src||DEFAULT_SOCIAL_IMAGE;}
 async function done(cfg,id,s){return(await rows(cfg,`${PUBLISH_PREFIX}${s}:${id}`)).length>0;}async function remember(cfg,id,i,p,s){await fetch(`${cfg.url}/rest/v1/poll_responses`,{method:'POST',headers:sbHeaders(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:`${PUBLISH_PREFIX}${s}:${id}`,answer:JSON.stringify({storyId:id,title:i.title,link:i.link||null,bufferPostId:p.id,channel:s,createdAt:new Date().toISOString()})})});}
@@ -158,7 +185,7 @@ async function pageBatch(){
  const id=crypto.createHash('sha256').update(picks.map(pageStoryKey).join('|')+'|'+Math.floor(Date.now()/300000)).digest('hex').slice(0,24);
  const items=picks.map(i=>({key:pageStoryKey(i),title:i.title,link:i.link}));
  await pageBatchRecord(cfg,id,{status:'pending',items});
- const text=picks.length===1?fb(picks[0]):['FOOTBALL TALK | LATEST UPDATES',...picks.map(i=>lead(i)+' · '+clean(i.title)+'\n'+storyUrl(i)),'Which story has caught your eye? Have your say below.','FT91 | Football Talk — Where fans have their say.','Proudly sponsored by 22 Law.'].join('\n\n');
+ const text=picks.length===1?fb(picks[0]):facebookRoundup(picks);
  let p;
  try{p=await postText(target.id,text)}catch(e){
   if(['BUFFER_POST_REJECTED','BUFFER_RATE_LIMIT','BUFFER_QUOTA_LOW'].includes(e.code)||/HTTP 4\d\d/.test(e.message))await pageBatchRecord(cfg,id,{status:'rejected',items,error:String(e.message).slice(0,160)});
