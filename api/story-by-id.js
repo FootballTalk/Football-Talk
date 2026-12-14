@@ -1,3 +1,5 @@
+const { siteConfig } = require('../lib/matchday-updates.js');
+const { readArchivedFacebookStory } = require('../lib/facebook-news-archive.cjs');
 const { storyPublicId } = require('../lib/story-public-id.cjs');
 const site = 'https://www.footballtalk.uk';
 
@@ -10,6 +12,17 @@ module.exports = async function handler(req, res) {
   const id = req.query?.id;
   if (typeof id !== 'string' || !/^[a-f0-9]{24}$/.test(id)) {
     return res.status(400).json({ error: 'Invalid story ID' });
+  }
+
+  let archiveAvailable = true;
+  try {
+    const story = await readArchivedFacebookStory(siteConfig(), id);
+    if (story) {
+      res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=300');
+      return res.status(200).json({ story });
+    }
+  } catch {
+    archiveAvailable = false;
   }
 
   const feeds = await Promise.allSettled(['/api/news', '/api/romano'].map(async path => {
@@ -28,7 +41,7 @@ module.exports = async function handler(req, res) {
     }
   }
 
-  return feeds.every(feed => feed.status === 'fulfilled')
+  return archiveAvailable && feeds.every(feed => feed.status === 'fulfilled')
     ? res.status(404).json({ error: 'Story no longer in the feed' })
     : res.status(503).json({ error: 'Story feed temporarily unavailable' });
 };

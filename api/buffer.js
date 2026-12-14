@@ -1,4 +1,5 @@
 const crypto=require('crypto');
+const { archiveFacebookStories } = require('../lib/facebook-news-archive.cjs');
 const { storyPublicId } = require('../lib/story-public-id.cjs');
 const {canonicalUrl,validStory,sameNewsStory,dedupeStories}=require('../lib/football-news.cjs');
 const { availableBatches, formatPost } = require('../lib/match-page.js');
@@ -168,7 +169,7 @@ let pageInFlight=null;
 async function pageBatchState(cfg){const r=await fetch(cfg.url+'/rest/v1/poll_responses?select=poll_id,answer&poll_id=like.buffer-page-batch%3A*&created_at=gte.'+encodeURIComponent(new Date(Date.now()-86400000).toISOString())+'&order=created_at.desc&limit=200',{headers:sbHeaders(cfg),cache:'no-store',signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Page batch history unavailable');const rows=await r.json();if(rows.length===200)throw Error('Page batch history requires review');return rows.map(row=>{try{return JSON.parse(row.answer)}catch{return null}}).filter(Boolean)}
 async function pageBatchRecord(cfg,id,state){const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:sbHeaders(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'buffer-page-batch:'+id,answer:JSON.stringify({...state,id,createdAt:new Date().toISOString()})}),signal:AbortSignal.timeout(5000)});if(!r.ok)throw Error('Page batch receipt write failed')}
 function pageStoryKey(i){return crypto.createHash('sha256').update(canonicalUrl(i.link)||clean(i.title).toLowerCase()).digest('hex').slice(0,24)}
-async function pageBatch(){
+async function pageBatch(secret){
  const cfg=siteConfig();if((await getBackoff(cfg)).active)return {published:false,reason:'Buffer backoff active'};
  const recent=await recentPublishes(cfg,'facebook'),states=await pageBatchState(cfg),all=await stories();
  const latest=new Map();for(const state of states)if(!latest.has(state.id))latest.set(state.id,state);
@@ -177,13 +178,14 @@ async function pageBatch(){
  const urgent=all.filter(pageEvent),routine=all.filter(i=>!pageEvent(i)).sort((a,b)=>new Date(a.publishedAt)-new Date(b.publishedAt));
  for(const i of [...urgent,...routine]){
   const key=pageStoryKey(i);
-  if(!eligible(i)||ids.has(key)||ids.has(storyKey(i))||!pageGate(recent,i).allow||picks.some(p=>sameNewsStory(i,p))||held.some(b=>(b.items||[]).some(p=>p.key===key||sameNewsStory(i,p))))continue;
+  if(!eligible(i)||!storyPublicId(i.link)||ids.has(key)||ids.has(storyKey(i))||!pageGate(recent,i).allow||picks.some(p=>sameNewsStory(i,p))||held.some(b=>(b.items||[]).some(p=>p.key===key||sameNewsStory(i,p))))continue;
   picks.push(i);if(pageEvent(i)||picks.length===5)break;
  }
  if(!picks.length)return {published:false,reason:'No new football reports, or roundup cooldown active'};
  const target=channel(await connectionInfo(cfg),'facebook');if(!target||target.isQueuePaused)return {published:false,reason:'Football Talk Page unavailable or paused'};
  const id=crypto.createHash('sha256').update(picks.map(pageStoryKey).join('|')+'|'+Math.floor(Date.now()/300000)).digest('hex').slice(0,24);
  const items=picks.map(i=>({key:pageStoryKey(i),title:i.title,link:i.link}));
+ await archiveFacebookStories(cfg,secret,picks);
  await pageBatchRecord(cfg,id,{status:'pending',items});
  const text=picks.length===1?fb(picks[0]):facebookRoundup(picks);
  let p;
@@ -199,7 +201,7 @@ async function pageBatch(){
  console.info('Football news Page roundup submitted',{postId:p.id,storyCount:picks.length});
  return {published:true,postId:p.id,storyCount:picks.length,titles:picks.map(i=>i.title),delivery:'submitted to Buffer'};
 }
-async function publishPageBatch(){if(pageInFlight)return {published:false,reason:'Page publishing already running'};pageInFlight=pageBatch();try{return await pageInFlight}finally{pageInFlight=null}}
+async function publishPageBatch(secret){if(pageInFlight)return {published:false,reason:'Page publishing already running'};pageInFlight=pageBatch(secret);try{return await pageInFlight}finally{pageInFlight=null}}
 async function tiktokPhoto(){
  const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date());const t=Object.fromEntries(parts.map(p=>[p.type,p.value]));
  if(!['09','13','19'].includes(t.hour)||Number(t.minute)>=15)return {skipped:'Outside TikTok window'};
@@ -226,7 +228,7 @@ module.exports=async(req,res)=>{
  const cron=authorised&&(req.method==='POST'||String(req.headers['user-agent']||'').toLowerCase().includes('vercel-cron'));
  if(req.method!=='GET'&&!cron)return res.status(403).json({error:'Authenticated publishing request required'});
  try{
-  if(cron){if(process.env.VERCEL_ENV==='production'){try{await publishMatchUpdates(siteConfig(),secret)}catch(e){if(['BUFFER_RATE_LIMIT','BUFFER_QUOTA_LOW'].includes(e.code))await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('Match Page update failed',String(e.message||e))}}let facebook,tiktok,result;try{facebook=await publishPageBatch()}catch(e){facebook={published:false,error:String(e.message||e)};console.error('Page batch failed',facebook)}try{tiktok=await tiktokPhoto()}catch(e){tiktok={error:String(e.message||e)}}try{result=await run()}catch(e){result={ok:false,error:String(e.message||e)}}return res.status(200).json({...result,facebook,tiktok})}
+  if(cron){if(process.env.VERCEL_ENV==='production'){try{await publishMatchUpdates(siteConfig(),secret)}catch(e){if(['BUFFER_RATE_LIMIT','BUFFER_QUOTA_LOW'].includes(e.code))await setBackoff(siteConfig(),e.retryAfterSeconds,e.code);console.error('Match Page update failed',String(e.message||e))}}let facebook,tiktok,result;try{facebook=await publishPageBatch(secret)}catch(e){facebook={published:false,error:String(e.message||e)};console.error('Page batch failed',facebook)}try{tiktok=await tiktokPhoto()}catch(e){tiktok={error:String(e.message||e)}}try{result=await run()}catch(e){result={ok:false,error:String(e.message||e)}}return res.status(200).json({...result,facebook,tiktok})}
   const cfg=siteConfig(),hold=await getBackoff(cfg),recent={};
   for(const service of [...FACEBOOK_TARGETS,'twitter']){const records=await recentPublishes(cfg,service);recent[service]={submittedLast24h:postCount(records),storiesMirroredLast24h:records.length,latest:records.slice(0,5).map(x=>({title:x.title,createdAt:x.createdAt,bufferPostId:x.bufferPostId}))}}
   const cached=await cachedChannels(cfg),channelStatus={};for(const service of [...FACEBOOK_TARGETS,'twitter','instagram','tiktok']){const target=cached?channel(cached,service):null;channelStatus[service]={known:!!cached,connected:!!target,paused:target?!!target.isQueuePaused:null,label:target?(target.displayName||target.name):null}}
