@@ -7,6 +7,7 @@
     ['In the News', 'news.html'],
     ['Weekend Recap', 'weekend-recap.html'],
     ['Ref Watch', 'ref-watch.html'],
+    ['Shop', 'shop.html'],
     ['More', 'more.html']
   ];
 
