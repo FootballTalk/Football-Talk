@@ -15,6 +15,20 @@ function host(v){try{return new URL(String(v||'')).hostname.slice(0,120)}catch{r
 
 module.exports=async(req,res)=>{
   res.setHeader('Cache-Control','no-store');
+  if(req.method==='GET'||req.method==='HEAD'){
+    const destination='https://www.22law.co.uk/?utm_source=footballtalk&utm_medium=facebook&utm_campaign=22law_featured';
+    const ua=String(req.headers['user-agent']||'');
+    const preview=/bot|crawler|spider|facebookexternalhit|facebot|preview|headless/i.test(ua);
+    const prefetch=/prefetch|prerender/i.test(String(req.headers['sec-purpose']||req.headers.purpose||''));
+    if(req.method==='GET'&&!preview&&!prefetch&&ua){
+      try{
+        const cfg=siteConfig(),now=new Date().toISOString();
+        const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'partner-click:22law:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({partner:'22law',placement:'facebook-page',destinationHost:'www.22law.co.uk',createdAt:now})})});
+        if(!r.ok)throw new Error('Storage HTTP '+r.status);
+      }catch(e){console.error('Facebook partner click storage failed',e);}
+    }
+    res.setHeader('Location',destination);return res.status(302).end();
+  }
   if(req.method!=='POST')return res.status(405).json({ok:false,error:'Method not allowed'});
   try{
     const partner=clean(req.body?.partner,50);
