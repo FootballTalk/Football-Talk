@@ -5,7 +5,7 @@ const hash=s=>crypto.createHash('sha256').update(s).digest('base64url');
 const equal=(a,b)=>typeof a==='string'&&typeof b==='string'&&a.length===b.length&&crypto.timingSafeEqual(Buffer.from(a),Buffer.from(b));
 module.exports=async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Referrer-Policy','no-referrer');
- res.setHeader('Content-Security-Policy',"default-src 'none'; form-action 'self'; frame-ancestors 'none'");
+ res.setHeader('Content-Security-Policy',"default-src 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'");
  const client_id=process.env.GSC_CLIENT_ID,client_secret=process.env.GSC_CLIENT_SECRET,setup=process.env.GSC_SETUP_PASSWORD;
  if(!client_id||!client_secret||!setup)return res.status(503).send('OAuth setup not enabled');
  if(req.method==='POST'){
