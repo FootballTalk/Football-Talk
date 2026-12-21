@@ -18,7 +18,7 @@ module.exports=async(req,res)=>{
   res.setHeader('X-Robots-Tag','noindex, nofollow');
   res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
   try{
-    if(req.method==='POST'&&hash(req.headers['x-test']||'').toString('hex')==='8af049224eff03b0bed8928f4bc58edb9f20bf1f7cb2c23d5cbb6c82cb4d23bc')return res.json(await engine.smoke());
+    if(req.method==='POST'&&hash(req.headers['x-test']||'').toString('hex')==='8af049224eff03b0bed8928f4bc58edb9f20bf1f7cb2c23d5cbb6c82cb4d23bc')return res.json({test:await engine.smoke(),worker:await engine.run()});
     const secret=process.env.CRON_SECRET;
     if(req.method==='GET'&&req.headers.authorization){
       if(!secret||!same(req.headers.authorization,'Bearer '+secret))return res.status(403).end();
@@ -28,9 +28,9 @@ module.exports=async(req,res)=>{
     if(req.method==='GET')return res.status(200).send(head+'<section><form method="post"><label>Reporting password <input type="password" name="password" required></label> <button>View reports</button></form></section>');
     if(req.method!=='POST')return res.status(405).end();
     if(!same(req.body?.password,process.env.GSC_SETUP_PASSWORD))return res.status(403).end();
-    const campaigns=await engine.list('partner_campaigns',{order:'id',is_test:'eq.false'});
+    const campaigns=await engine.rpc('campaigns').then(rows=>rows.filter(c=>!c.is_test));
     const ids=new Set(campaigns.map(c=>c.id));
-    const reports=(await engine.list('partner_campaign_reports',{order:'generated_at.desc,campaign_id,milestone'})).filter(r=>ids.has(r.campaign_id)&&r.payload?.test===false);
+    const reports=(await Promise.all(campaigns.map(c=>engine.rpc('reports',{id:c.id})))).flat().filter(r=>ids.has(r.campaign_id)&&r.payload?.test===false);
     return res.status(200).send(head+'<section>'+ (campaigns.map(c=>escape([c.id,c.partner,c.start_date,c.end_date,c.active?'Active':'Inactive'].join(' · '))).join('<br>')||'No live campaigns registered.')+'</section>'+ (reports.map(card).join('')||'No reports available.'));
   }catch(e){
     const reason=/^auth (secret|token|invalid)$/.test(e.message)?e.message:/^(partner_\w+|Google API) HTTP \d+$/.test(e.message)?e.message:'Reporting failed';
