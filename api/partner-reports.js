@@ -22,6 +22,7 @@ function editor(c={}){
  return '<details><summary>'+(c.id?'Edit campaign or change status':'Register partner and campaign · or renew')+'</summary><form method="post">'+
  field('partner_name','Partner name',c.partner_name||c.partner)+field('partner','Partner ID · use the same ID for renewals',c.partner,'text',locked)+field('id','Unique campaign ID · use a new ID for renewals',c.id,'text',locked)+
  field('start_date','First day',c.start_date,'date')+field('end_date','Last day inclusive',c.end_date,'date')+
+ '<label>Approved external partner link (optional)<input type="url" name="outbound_url" value="'+escape(c.outbound_url||'')+'"></label>'+
  '<label>Landing URLs · one per line<textarea name="landing">'+escape((c.pages||[]).filter(p=>!c.articles?.includes(p)).join('\n'))+'</textarea></label>'+
  '<label>Approved article URLs · one per line<textarea name="articles">'+escape((c.articles||[]).join('\n'))+'</textarea></label>'+
  '<label><input type="checkbox" name="active" '+(c.active?'checked':'')+'> Enable scheduled reports</label>'+
@@ -29,7 +30,7 @@ function editor(c={}){
 }
 function parse(b,existing){
  const {id,partner,start_date,end_date}=b;
- const slug=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9_-]{0,49}$/.test(x);
+ const slug=x=>typeof x==='string'&&/^[a-z0-9][a-z0-9._-]{0,49}$/.test(x);
  const date=x=>/^\d{4}-\d\d-\d\d$/.test(x)&&Number.isFinite(Date.parse(x))&&new Date(x).toISOString().startsWith(x);
  if(!slug(id)||!slug(partner)||!date(start_date)||!date(end_date)||end_date<start_date||!String(b.partner_name||'').trim())throw Error('invalid');
  if(b.action==='create'?existing:!existing||existing.partner!==partner||existing.is_test)throw Error('invalid');
@@ -43,7 +44,9 @@ function parse(b,existing){
  }
  const articles=urls(b.articles),pages=[...urls(b.landing),...articles];
  if(!pages.length||new Set(pages.map(engine.identity)).size!==pages.length)throw Error('invalid');
- return {id,partner,start_date,end_date,partner_name:String(b.partner_name).trim().slice(0,120),pages,articles,active:b.active==='on'};
+ const out=b.outbound_url?new URL(b.outbound_url):null;
+ if(out&&(out.protocol!=='https:'||out.username||out.password))throw Error('invalid');
+ return {outbound_url:out?.href||null,id,partner,start_date,end_date,partner_name:String(b.partner_name).trim().slice(0,120),pages,articles,active:b.active==='on'};
 }
 function campaignsHTML(campaigns,latest){
  return head+'<form method="post">'+button('logout','Sign out')+'</form><p>Last scheduled check · '+escape(latest.created_at||'Awaiting first run')+'</p>'+editor()+
@@ -53,6 +56,7 @@ function tracking(c){
  const links=[];
  for(const source of ['facebook-page','facebook-group']){
    for(const p of c.pages)links.push(source+' · https://www.footballtalk.uk/api/facebook-referral?source='+source+'&to='+encodeURIComponent(engine.identity(p)));
+   if(c.outbound_url&&c.partner!=='22law')links.push(source+' · https://www.footballtalk.uk/api/partner-click?source='+source+'&campaign='+encodeURIComponent(c.id));
    if(c.partner==='22law')links.push(source+' · https://www.footballtalk.uk/api/partner-click?source='+source);
  }
  return '<details><summary>Facebook links · schedule Group posts natively</summary><pre>'+escape(links.join('\n\n'))+'</pre></details>';
@@ -63,21 +67,7 @@ module.exports=async(req,res)=>{
   res.setHeader('X-Robots-Tag','noindex, nofollow');
   res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
   try{
-    if(req.method==='POST'&&hash(req.headers['x-test']||'').toString('hex')==='8af049224eff03b0bed8928f4bc58edb9f20bf1f7cb2c23d5cbb6c82cb4d23bc'){
-      const simulate=async(method,body,cookie)=>{
-        const response={headers:{},setHeader(k,v){this.headers[k]=v},status(s){this.code=s;return this},redirect(s){this.code=s},send(x){this.html=x},end(){},json(){}};
-        await module.exports({method,body,headers:{origin:'https://www.footballtalk.uk',cookie}},response);
-        return response;
-      };
-      const login=await simulate('POST',{password:process.env.GSC_SETUP_PASSWORD});
-      const home=await simulate('GET',{},login.headers['Set-Cookie']?.split(';')[0]);
-      const c=(await engine.rpc('campaigns')).find(c=>c.id==='internal-test'&&c.is_test);
-      const links=await engine.generate({...c,start_date:engine.today(),pages:[...c.pages,'https://www.footballtalk.uk/football-talk-story.html?id=076dadcd91258f2df1c33266']},'integration-check',engine.today());
-      const stored=await engine.save(links);
-      const duplicate=await engine.save(links);
-      const recovered=await engine.rpc('reports',{id:c.id});
-      return res.json({admin:login.code===303&&home.html?.includes('Register partner')&&!home.html?.includes('internal-test'),stored,duplicate,download:card(recovered[0]).includes('Tracked events'),indexed:!!links.payload.google[1].indexing,ctr:links.payload.viewCTR?.percent});
-    }
+
     const secret=process.env.CRON_SECRET;
     if(req.method==='GET'&&req.headers.authorization){
       if(!secret||!same(req.headers.authorization,'Bearer '+secret))return res.status(403).end();

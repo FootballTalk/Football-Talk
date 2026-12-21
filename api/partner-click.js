@@ -18,21 +18,32 @@ module.exports=async(req,res)=>{
   if(req.method==='GET'||req.method==='HEAD'){
     const group=req.query?.source==='facebook-group';
     const placement=group?'facebook-group':'facebook-page';
-    const destination='https://www.22law.co.uk/?utm_source=footballtalk&utm_medium=facebook&utm_campaign=22law_featured&utm_content='+placement;
+    let partner='22law';
+    let destination='https://www.22law.co.uk/?utm_source=footballtalk&utm_medium=facebook&utm_campaign=22law_featured&utm_content='+placement;
+    if(req.query?.campaign){
+      try{
+        const {rpc,today}=require('../lib/partner-reporting.cjs');
+        const c=(await rpc('campaigns')).find(r=>r.id===req.query.campaign&&!r.is_test&&r.active&&r.start_date<=today()&&today()<=r.end_date);
+        if(!c?.outbound_url||!c.outbound_url.startsWith('https://'))return res.status(404).end();
+        partner=c.partner;destination=c.outbound_url;
+      }catch{return res.status(503).end()}
+    }
     const ua=String(req.headers['user-agent']||'');
     const preview=/bot|crawler|spider|facebookexternalhit|facebot|preview|headless/i.test(ua);
     const prefetch=/prefetch|prerender/i.test(String(req.headers['sec-purpose']||req.headers.purpose||''));
     if(req.method==='GET'&&!preview&&!prefetch&&ua){
       try{
         const cfg=siteConfig(),now=new Date().toISOString();
-        const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'partner-click:22law:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({partner:'22law',placement,test:req.query?.ft_test==='1',country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),destinationHost:'www.22law.co.uk',createdAt:now})})});
+        const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'partner-click:'+partner+':'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({partner,campaign:req.query?.campaign,placement,test:req.query?.ft_test==='1',country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),destinationHost:host(destination),createdAt:now})})});
         if(!r.ok)throw new Error('Storage HTTP '+r.status);
       }catch(e){console.error('Facebook partner click storage failed',e);}
     }
+    if(req.query?.ft_test==='1')return res.status(204).end();
     res.setHeader('Location',destination);return res.status(302).end();
   }
   if(req.method!=='POST')return res.status(405).json({ok:false,error:'Method not allowed'});
   try{
+    if(/bot|crawler|spider|facebookexternalhit|headless|preview/i.test(req.headers['user-agent']||''))return res.status(204).end();
     const partner=clean(req.body?.partner,50);
     if(!partner)return res.status(400).json({ok:false,error:'Missing partner'});
     const placement=clean(req.body?.placement||'unspecified',80)||'unspecified';
