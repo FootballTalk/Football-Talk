@@ -7,6 +7,7 @@ module.exports=async(req,res)=>{
  res.setHeader('Cache-Control','no-store');res.setHeader('X-Robots-Tag','noindex, nofollow');res.setHeader('Referrer-Policy','no-referrer');
  res.setHeader('Content-Security-Policy',"default-src 'none'; form-action 'self' https://accounts.google.com; frame-ancestors 'none'");
  const client_id=process.env.GSC_CLIENT_ID,client_secret=process.env.GSC_CLIENT_SECRET,setup=process.env.GSC_SETUP_PASSWORD;
+ if(process.env.GSC_REFRESH_TOKEN)return res.status(200).send('Google reporting setup closed');
  if(!client_id||!client_secret||!setup)return res.status(503).send('OAuth setup not enabled');
  if(req.method==='POST'){
  const body=typeof req.body==='string'?Object.fromEntries(new URLSearchParams(req.body)):req.body||{};
