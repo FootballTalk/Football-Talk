@@ -33,7 +33,7 @@ module.exports=async(req,res)=>{
     const reports=(await engine.list('partner_campaign_reports',{order:'generated_at.desc,campaign_id,milestone'})).filter(r=>ids.has(r.campaign_id)&&r.payload?.test===false);
     return res.status(200).send(head+'<section>'+ (campaigns.map(c=>escape([c.id,c.partner,c.start_date,c.end_date,c.active?'Active':'Inactive'].join(' · '))).join('<br>')||'No live campaigns registered.')+'</section>'+ (reports.map(card).join('')||'No reports available.'));
   }catch(e){
-    const reason=/^(partner_\w+|Google API) HTTP \d+$/.test(e.message)?e.message:'Reporting failed';
+    const reason=/^auth (secret|token|invalid)$/.test(e.message)?e.message:/^(partner_\w+|Google API) HTTP \d+$/.test(e.message)?e.message:'Reporting failed';
     return res.status(502).json({error:reason});
   }
 };
