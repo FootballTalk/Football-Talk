@@ -22,7 +22,7 @@ try{
 const cfg=fs.readFileSync(path.join(process.cwd(),'config.js'),'utf8');
 const url=(cfg.match(/SUPABASE_URL:\s*'([^']+)'/)||[])[1],key=(cfg.match(/SUPABASE_ANON_KEY:\s*'([^']+)'/)||[])[1];
 if(!url||!key)throw Error('Missing configuration');
-const r=await fetch(url+'/rest/v1/poll_responses',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'return=minimal'},signal:AbortSignal.timeout(2500),body:JSON.stringify({poll_id:'facebook-referral:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({source,path:target.pathname,country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),createdAt:new Date().toISOString()})})});
+const r=await fetch(url+'/rest/v1/poll_responses',{method:'POST',headers:{apikey:key,Authorization:'Bearer '+key,'Content-Type':'application/json',Prefer:'return=minimal'},signal:AbortSignal.timeout(2500),body:JSON.stringify({poll_id:'facebook-referral:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({source,path:target.pathname,articleId:(target.searchParams.get('id')||'').slice(0,100),country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),createdAt:new Date().toISOString()})})});
 if(!r.ok)throw Error('Storage HTTP '+r.status);
 }catch(e){console.error('Referral storage failed',e.message);}
 }
