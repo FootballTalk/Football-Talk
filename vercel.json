@@ -11,6 +11,9 @@
     },
     "api/buffer.js": {
       "maxDuration": 60
+    },
+    "api/partner-reports.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
@@ -119,6 +122,10 @@
     {
       "path": "/api/weekly-newsletter",
       "schedule": "0 8,9 * * 5"
+    },
+    {
+      "path": "/api/partner-reports",
+      "schedule": "17 * * * *"
     }
   ],
   "rewrites": [
