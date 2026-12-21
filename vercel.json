@@ -125,7 +125,7 @@
     },
     {
       "path": "/api/partner-reports",
-      "schedule": "*/10 * * * *"
+      "schedule": "*/5 * * * *"
     }
   ],
   "rewrites": [

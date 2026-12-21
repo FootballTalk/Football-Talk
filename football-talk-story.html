@@ -34,7 +34,7 @@ const outlet=article.source||article.publisher||target.hostname.replace(/^www\\.
 const published=article.publishedAt||article.published_at||'';
 const pubDate=new Date(published||article.published);const formatted=Number.isFinite(pubDate.getTime())?new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:false}).format(pubDate)+' UK':'Time not supplied';byline.textContent=`REPORTED NEWS · Published: ${formatted}`;
 if(article.image && /^https:\/\//.test(article.image)){image.src=article.image;image.style.display='block';}
-source.textContent=`Sourced from ${outlet}.`;source.hidden=false;document.title=(article.title||'Latest story')+' | Football Talk';
+source.textContent=`Sourced from ${outlet}.`;source.hidden=false;window.ftArticleLoaded=true;window.dispatchEvent(new Event('ft-article-ready'));document.title=(article.title||'Latest story')+' | Football Talk';
 }catch{title.textContent='This story has moved on';summary.textContent='Our live news feed refreshes throughout the day. Browse the latest stories on Football Talk.';}
 })();
-</script><script defer src="/config.js?v=20261010-comments"></script><script defer src="/story-comments.js?v=20261010-1"></script><script defer src="/ft-assistant.js?v=20261104-ask-ft-1"></script></body></html>
+</script><script defer src="/config.js?v=20261010-comments"></script><script defer src="/story-comments.js?v=20261010-1"></script><script defer src="/ft-assistant.js?v=20261221-reports"></script></body></html>

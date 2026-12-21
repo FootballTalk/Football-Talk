@@ -14,3 +14,23 @@ form.onsubmit=e=>{e.preventDefault();const q=input.value.trim();if(!q||busy)retu
 root.querySelectorAll('.fta-chip').forEach(b=>b.onclick=()=>{if(!busy)ask(b.dataset.q)});
 if(location.pathname==='/ask-ft.html'){open();close.hidden=true;root.classList.add('fta-inline')}
 })();
+
+;(function(){
+ if(window.ftReportingLoaded||location.hostname!=='www.footballtalk.uk')return;
+ window.ftReportingLoaded=true;
+ function record(){
+   if(document.visibilityState!=='visible'||document.prerendering||window.ftViewId)return;
+   if(location.pathname==='/football-talk-story.html'&&!window.ftArticleLoaded)return;
+   const params=new URLSearchParams(location.search),id=params.get('id');
+   const page=location.pathname+(id?'?id='+encodeURIComponent(id):'');
+   const ref=document.referrer?new URL(document.referrer).hostname:'';
+   const tag=params.get('utm_content');
+   const source=params.get('utm_source')==='facebook'&&['facebook-page','facebook-group'].includes(tag)?tag:
+     ref===location.hostname?'internal':/(^|\.)google\.(com|co\.uk)$/.test(ref)?'google-referral':ref?'other':'unknown';
+   window.ftViewId=crypto.randomUUID();
+   fetch('/api/partner-view',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({page,source,view_id:window.ftViewId,test:params.has('ft_test')}),keepalive:true}).catch(()=>{});
+ }
+ document.addEventListener('visibilitychange',record);
+ window.addEventListener('ft-article-ready',record);
+ record();
+})();

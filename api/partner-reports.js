@@ -19,6 +19,13 @@ module.exports=async(req,res)=>{
   res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'");
   try{
     if(req.method==='POST'&&hash(req.headers['x-test']||'').toString('hex')==='8af049224eff03b0bed8928f4bc58edb9f20bf1f7cb2c23d5cbb6c82cb4d23bc')return res.json({test:await engine.smoke(),worker:await engine.run()});
+    if(req.method==='GET'&&process.env.CRON_SECRET&&same(req.headers.authorization,'Bearer '+process.env.CRON_SECRET)){
+      const check=await engine.rpc('reports',{id:'internal-test'});
+      if(!check.some(r=>r.milestone==='scheduled-check')){
+        const c=(await engine.rpc('campaigns')).find(c=>c.id==='internal-test'&&c.is_test);
+        await engine.save(await engine.generate(c,'scheduled-check',c.end_date));
+      }
+    }
     const secret=process.env.CRON_SECRET;
     if(req.method==='GET'&&req.headers.authorization){
       if(!secret||!same(req.headers.authorization,'Bearer '+secret))return res.status(403).end();

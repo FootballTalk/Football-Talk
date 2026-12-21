@@ -25,7 +25,7 @@ module.exports=async(req,res)=>{
     if(req.method==='GET'&&!preview&&!prefetch&&ua){
       try{
         const cfg=siteConfig(),now=new Date().toISOString();
-        const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'partner-click:22law:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({partner:'22law',placement,country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),destinationHost:'www.22law.co.uk',createdAt:now})})});
+        const r=await fetch(cfg.url+'/rest/v1/poll_responses',{method:'POST',headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),body:JSON.stringify({poll_id:'partner-click:22law:'+Date.now()+':'+crypto.randomBytes(5).toString('hex'),answer:JSON.stringify({partner:'22law',placement,test:req.query?.ft_test==='1',country:String(req.headers['x-vercel-ip-country']||'unknown').slice(0,8),destinationHost:'www.22law.co.uk',createdAt:now})})});
         if(!r.ok)throw new Error('Storage HTTP '+r.status);
       }catch(e){console.error('Facebook partner click storage failed',e);}
     }
@@ -43,7 +43,7 @@ module.exports=async(req,res)=>{
     const r=await fetch(`${cfg.url}/rest/v1/poll_responses`,{
       method:'POST',
       headers:headers(cfg,{'Content-Type':'application/json',Prefer:'return=minimal'}),
-      body:JSON.stringify({poll_id:id,answer:JSON.stringify({partner,placement,destinationHost,createdAt:now})})
+      body:JSON.stringify({poll_id:id,answer:JSON.stringify({partner,placement,destinationHost,createdAt:now,channel:'website',country:req.headers['x-vercel-ip-country']||'unknown',viewId:String(req.body?.viewId||'').slice(0,36),test:req.body?.test===true})})
     });
     if(!r.ok)throw new Error(`Storage HTTP ${r.status}`);
     return res.status(200).json({ok:true});

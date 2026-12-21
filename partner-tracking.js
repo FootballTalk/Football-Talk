@@ -29,7 +29,7 @@
 
     // Also mirror the click to Football Talk's own lightweight counter so it can
     // be checked independently of the Vercel dashboard. No personal data is sent.
-    var payload = JSON.stringify({partner:partner, placement:placement, destination:destination});
+    var payload = JSON.stringify({partner:partner, placement:placement, destination:destination,viewId:window.ftViewId,test:new URLSearchParams(location.search).has('ft_test')});
     try {
       if (navigator.sendBeacon) {
         var blob = new Blob([payload], {type:'application/json'});
