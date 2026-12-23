@@ -166,7 +166,7 @@ async function syncResendContacts(key) {
 async function ensureResendContact(key, email, contactMap) {
   let contact = contactMap.get(email.toLowerCase());
   if (contact && contact.id && !contact.unsubscribed) return contact;
-  if (contact && contact.unsubscribed) throw new Error('An active database subscriber is marked unsubscribed in Resend');
+  if (contact && contact.unsubscribed) return null;
   const create = await fetch(RESEND_API + '/contacts', {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
@@ -188,8 +188,11 @@ async function ensureResendContact(key, email, contactMap) {
       return found;
     }
   }
-  const detail = await create.text().catch(() => '');
-  throw new Error('Could not sync a subscribed address to Resend' + (detail ? ': ' + detail.slice(0, 160) : ''));
+  if (create.status === 422) {
+    const detail = await create.json().catch(() => ({}));
+    if (detail.name === 'validation_error' && /email.*not a valid email address/i.test(String(detail.message || ''))) return null;
+  }
+  throw new Error('Could not sync a subscribed address to Resend (' + create.status + ')');
 }
 async function prepare(now, secret, resendKey, dryRun) {
   const config = siteConfig();
@@ -199,7 +202,7 @@ async function prepare(now, secret, resendKey, dryRun) {
   const active = await supabaseRpc(config, 'ft_newsletter_list_active', { p_secret: secret });
   const excluded = new Set(unsubscribedEmails);
   const recipients = (Array.isArray(active) ? active.filter(item => item.email && item.id) : [])
-    .filter(item => !dryRun || !excluded.has(String(item.email).trim().toLowerCase()));
+    .filter(item => !excluded.has(String(item.email).trim().toLowerCase()));
   const content = await edition(now);
   const contactMap = new Map(contacts.map(contact => [String(contact.email).toLowerCase(), contact]));
   const missingContacts = recipients.filter(item => !contactMap.has(String(item.email).toLowerCase())).length;
@@ -218,13 +221,19 @@ async function prepare(now, secret, resendKey, dryRun) {
       sendReady: recipients.length > 0 && content.stories.length > 0
     };
   }
+  const eligible = [];
+  let skippedInvalidOrSuppressed = 0;
   for (const recipient of recipients) {
     const email = String(recipient.email).trim().toLowerCase();
     const contact = await ensureResendContact(resendKey, email, contactMap);
-    recipient.email = email;
-    recipient.resendContactId = contact.id;
+    if (!contact) {
+      skippedInvalidOrSuppressed++;
+      console.warn('Weekly newsletter skipped invalid or suppressed subscriber ID', recipient.id);
+      continue;
+    }
+    eligible.push({ ...recipient, email, resendContactId: contact.id });
   }
-  return { ok: true, recipients, content, reconciled: Number(reconciled) || 0 };
+  return { ok: true, recipients: eligible, content, skippedInvalidOrSuppressed, reconciled: Number(reconciled) || 0 };
 }
 async function sendBatches(resendKey, recipients, content) {
   let sent = 0;
@@ -282,13 +291,14 @@ export default async function handler(req, res) {
   try {
     const prepared = await prepare(new Date(), secret, resendKey, dryRun);
     if (dryRun) return res.status(prepared.sendReady ? 200 : 503).json(prepared);
-    if (!prepared.recipients.length) return res.status(200).json({ ok: true, sent: 0, skipped: true, reason: 'No active subscribers' });
+    if (!prepared.recipients.length) return res.status(200).json({ ok: true, sent: 0, skipped: true, skippedInvalidOrSuppressed: prepared.skippedInvalidOrSuppressed, reason: 'No eligible subscribers' });
     const result = await sendBatches(resendKey, prepared.recipients, prepared.content);
     return res.status(result.failed ? 207 : 200).json({
       ok: result.failed === 0,
       recipients: prepared.recipients.length,
       sent: result.sent,
       failed: result.failed,
+      skippedInvalidOrSuppressed: prepared.skippedInvalidOrSuppressed,
       reconciledUnsubscribes: prepared.reconciled,
       editionDate: prepared.content.dateLabel
     });
