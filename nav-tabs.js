@@ -1,4 +1,5 @@
 function initFootballTalkNav(){
+ if(!document.querySelector('script[src*="deadline-day.js"]')){const s=document.createElement('script');s.src='/deadline-day.js?v=20270102-january-countdown';s.dataset.deadlineDayShared='1';document.head.appendChild(s)}
  const path=(location.pathname.split('/').pop()||'index.html').toLowerCase(),params=new URLSearchParams(location.search),view=(params.get('view')||'').toLowerCase(),isHome=path==='index.html'||path==='';
  if(!document.querySelector('script[src*="persistent-tabs.js"]')){const s=document.createElement('script');s.src='persistent-tabs.js?v=20261221ogs';document.body.appendChild(s)}
  if(!document.querySelector('script[data-site-share]')){const s=document.createElement('script');s.src='site-share.js?v=20260926-desktop-combined-topbar-3';s.dataset.siteShare='1';document.body.appendChild(s)}
@@ -28,3 +29,4 @@ if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',
 
 // Shared mobile pull-to-refresh, loaded once per page.
 if (!document.querySelector('script[data-ft-pull-refresh]')) { const refresh = document.createElement('script'); refresh.src = '/pull-refresh.js?v=20261025-1'; refresh.dataset.ftPullRefresh = '1'; document.body.appendChild(refresh); }
+
